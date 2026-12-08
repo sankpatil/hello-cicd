@@ -31,22 +31,21 @@ stage('Docker Build') {
 }
 
 
-
-stage('Deploy') {
+stage('Docker Deploy') {
     steps {
         bat '''
-            if not exist "C:\\CI-CD\\deployment" mkdir "C:\\CI-CD\\deployment"
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" stop hello-cicd-container 2>NUL
 
-            copy /Y "target\\hello-cicd-0.0.1-SNAPSHOT.jar" "C:\\CI-CD\\deployment\\hello-cicd-0.0.1-SNAPSHOT.jar"
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" rm hello-cicd-container 2>NUL
+
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" run -d --name hello-cicd-container -p 8082:8080 hello-cicd:%BUILD_NUMBER%
+
         '''
-
-        withEnv(['JENKINS_NODE_COOKIE=dontKillMe']) {
-            bat '''
-                powershell -NoProfile -ExecutionPolicy Bypass -File "deploy.ps1"
-            '''
-        }
     }
 }
+
+
+
 
     }
 }
