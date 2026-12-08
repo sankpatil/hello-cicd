@@ -60,19 +60,77 @@ pipeline {
 //                }
 //            }
 //        }
-stage('Docker Diagnostics') {
+
+
+
+//stage('Docker Diagnostics') {
+//    steps {
+//        bat '''
+//            @echo off
+//
+//            echo Checking Docker Hub HTTPS Connection...
+//
+//            curl.exe -I https://registry-1.docker.io/v2/
+//
+//            echo Checking Docker Auth HTTPS Connection...
+//
+//            curl.exe -I "https://auth.docker.io/token?service=registry.docker.io"
+//        '''
+//    }
+//}
+
+stage('Docker Push') {
     steps {
-        bat '''
-            @echo off
+        withCredentials([usernamePassword(
+            credentialsId: 'dockerhub-credentials',
+            usernameVariable: 'DOCKER_USERNAME',
+            passwordVariable: 'DOCKER_PASSWORD'
+        )]) {
+            powershell '''
+                $ErrorActionPreference = "Stop"
 
-            echo Checking Docker Hub HTTPS Connection...
+                $docker = "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
 
-            curl.exe -I https://registry-1.docker.io/v2/
+                $process = New-Object System.Diagnostics.Process
+                $process.StartInfo.FileName = $docker
+                $process.StartInfo.Arguments = "login -u $env:DOCKER_USERNAME --password-stdin"
+                $process.StartInfo.UseShellExecute = $false
+                $process.StartInfo.RedirectStandardInput = $true
+                $process.StartInfo.RedirectStandardOutput = $true
+                $process.StartInfo.RedirectStandardError = $true
+                $process.StartInfo.CreateNoWindow = $true
 
-            echo Checking Docker Auth HTTPS Connection...
+                $process.Start() | Out-Null
 
-            curl.exe -I "https://auth.docker.io/token?service=registry.docker.io"
-        '''
+                $process.StandardInput.WriteLine($env:DOCKER_PASSWORD)
+                $process.StandardInput.Close()
+
+                $stdout = $process.StandardOutput.ReadToEnd()
+                $stderr = $process.StandardError.ReadToEnd()
+
+                $process.WaitForExit()
+
+                Write-Output $stdout
+
+                if ($process.ExitCode -ne 0) {
+                    Write-Error "Docker Hub login failed. $stderr"
+                }
+
+                & $docker tag "hello-cicd:$env:BUILD_NUMBER" "$env:DOCKER_USERNAME/hello-cicd:$env:BUILD_NUMBER"
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Docker image tagging failed"
+                }
+
+                & $docker push "$env:DOCKER_USERNAME/hello-cicd:$env:BUILD_NUMBER"
+
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Docker image push failed"
+                }
+
+                & $docker logout
+            '''
+        }
     }
 }
         stage('Docker Deploy') {
