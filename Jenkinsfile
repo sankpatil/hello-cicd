@@ -29,37 +29,54 @@ pipeline {
             }
         }
 
-        stage('Docker Push') {
-            steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKER_USERNAME',
-                    passwordVariable: 'DOCKER_PASSWORD'
-                )]) {
-                    bat '''
-                    @echo off
-                    whoami
+//        stage('Docker Push') {
+//            steps {
+//                withCredentials([usernamePassword(
+//                    credentialsId: 'dockerhub-credentials',
+//                    usernameVariable: 'DOCKER_USERNAME',
+//                    passwordVariable: 'DOCKER_PASSWORD'
+//                )]) {
+//                    bat '''
+//                    @echo off
+//                    whoami
+//
+//                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" version
+//
+//                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" context show
+//                        @echo off
+//                        set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
+//
+//                        echo %DOCKER_PASSWORD%| %DOCKER_EXE% login -u %DOCKER_USERNAME% --password-stdin
+//                        if errorlevel 1 exit /b 1
+//
+//                        %DOCKER_EXE% tag hello-cicd:%BUILD_NUMBER% %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
+//                        if errorlevel 1 exit /b 1
+//
+//                        %DOCKER_EXE% push %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
+//                        if errorlevel 1 exit /b 1
+//
+//                        %DOCKER_EXE% logout
+//                    '''
+//                }
+//            }
+//        }
 
-                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" version
+stage('Docker Diagnostics') {
+    steps {
+        bat '''
+            @echo off
 
-                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" context show
-                        @echo off
-                        set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
+            echo Checking Windows User...
+            whoami
 
-                        echo %DOCKER_PASSWORD%| %DOCKER_EXE% login -u %DOCKER_USERNAME% --password-stdin
-                        if errorlevel 1 exit /b 1
+            echo Checking Docker Version...
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" version
 
-                        %DOCKER_EXE% tag hello-cicd:%BUILD_NUMBER% %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
-                        if errorlevel 1 exit /b 1
-
-                        %DOCKER_EXE% push %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
-                        if errorlevel 1 exit /b 1
-
-                        %DOCKER_EXE% logout
-                    '''
-                }
-            }
-        }
+            echo Checking Docker Context...
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" context show
+        '''
+    }
+}
 
         stage('Docker Deploy') {
             steps {
