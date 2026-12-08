@@ -37,6 +37,12 @@ pipeline {
                     passwordVariable: 'DOCKER_PASSWORD'
                 )]) {
                     bat '''
+                    @echo off
+                    whoami
+
+                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" version
+
+                    "C:\Users\Sanket\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe" context show
                         @echo off
                         set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
 
