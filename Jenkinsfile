@@ -63,8 +63,9 @@ pipeline {
 
                             $process.Start() | Out-Null
 
-$password = $env:DOCKER_PASSWORD.Trim()
-$bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")                            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+                            $password = $env:DOCKER_PASSWORD.Trim()
+                            $bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")
+                            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
                             $process.StandardInput.Close()
 
                             $stdout = $process.StandardOutput.ReadToEnd()
@@ -77,12 +78,15 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")                
                                 throw "Docker Hub login failed: $stderr"
                             }
 
-                            & $env:DOCKER_EXE tag "$env:IMAGE_NAME:$env:BUILD_NUMBER" "$env:DOCKER_USERNAME/$env:IMAGE_NAME:$env:BUILD_NUMBER"
+                            $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+                            $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+
+                            & $env:DOCKER_EXE tag $localImage $remoteImage
                             if ($LASTEXITCODE -ne 0) {
                                 throw "Docker image tagging failed"
                             }
 
-                            & $env:DOCKER_EXE push "$env:DOCKER_USERNAME/$env:IMAGE_NAME:$env:BUILD_NUMBER"
+                            & $env:DOCKER_EXE push $remoteImage
                             if ($LASTEXITCODE -ne 0) {
                                 throw "Docker image push failed"
                             }
@@ -98,22 +102,16 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")                
 
         stage('Docker Deploy') {
             steps {
-                withCredentials([usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKER_USERNAME',
-                        passwordVariable: 'DOCKER_PASSWORD'
-                )]) {
-                    bat '''
-                        @echo off
+                bat '''
+                    @echo off
 
-                        "%DOCKER_EXE%" stop %CONTAINER_NAME% >NUL 2>&1
-                        "%DOCKER_EXE%" rm %CONTAINER_NAME% >NUL 2>&1
+                    "%DOCKER_EXE%" stop %CONTAINER_NAME% >NUL 2>&1
+                    "%DOCKER_EXE%" rm %CONTAINER_NAME% >NUL 2>&1
 
-                        "%DOCKER_EXE%" run -d --name %CONTAINER_NAME% -p 8082:8080 %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
+                    "%DOCKER_EXE%" run -d --name %CONTAINER_NAME% -p 8082:8080 %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
 
-                        if errorlevel 1 exit /b 1
-                    '''
-                }
+                    if errorlevel 1 exit /b 1
+                '''
             }
         }
     }
