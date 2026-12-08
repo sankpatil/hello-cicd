@@ -98,6 +98,72 @@ pipeline {
             }
         }
 
+        stage('Docker Push') {
+            steps {
+                withCredentials([usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                )]) {
+                    powershell '''
+                $ErrorActionPreference = "Stop"
+
+                $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
+                $passwordFile = "$env:TEMP\\docker-password-$env:BUILD_NUMBER.txt"
+
+                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+
+                try {
+                    # Write PAT as ASCII without BOM
+                    [System.IO.File]::WriteAllText(
+                        $passwordFile,
+                        $env:DOCKER_PASSWORD.Trim(),
+                        [System.Text.Encoding]::ASCII
+                    )
+
+                    # Docker Hub Login using file redirection
+                    $command = '""{0}" login -u "{1}" --password-stdin < "{2}""' -f `
+                        $env:DOCKER_EXE, $env:DOCKER_USERNAME, $passwordFile
+
+                    & cmd.exe /c $command
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Hub Login Failed"
+                    }
+
+                    Write-Host "Docker Hub Login Successful"
+
+                    # Tag image
+                    $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+                    $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+
+                    & $env:DOCKER_EXE tag $localImage $remoteImage
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Tag Failed"
+                    }
+
+                    # Push image
+                    & $env:DOCKER_EXE push $remoteImage
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Push Failed"
+                    }
+
+                    Write-Host "Docker Image Push Successful"
+                }
+                finally {
+                    Remove-Item $passwordFile -Force -ErrorAction SilentlyContinue
+
+                    & $env:DOCKER_EXE logout 2>$null
+
+                    Remove-Item $env:DOCKER_CONFIG -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            '''
+                }
+            }
+        }
+
 
         stage('Docker Deploy') {
             steps {
