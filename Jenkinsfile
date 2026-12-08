@@ -2,6 +2,10 @@
 pipeline {
     agent any
 
+    options {
+        skipDefaultCheckout(true)
+    }
+
     environment {
         IMAGE_NAME = 'hello-cicd'
         CONTAINER_NAME = 'hello-cicd-container'
@@ -11,37 +15,38 @@ pipeline {
 
     stages {
 
+        // 1. Checkout
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
+        // 2. Maven Build
         stage('Build') {
             steps {
                 bat 'mvn clean package'
             }
         }
 
+        // 3. Archive JAR
         stage('Archive') {
             steps {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
         }
 
+        // 4. Docker Build
         stage('Docker Build') {
             steps {
                 bat '''
-                    @echo off
-
                     "%DOCKER_EXE%" build -t %IMAGE_NAME%:%BUILD_NUMBER% .
-
                     if errorlevel 1 exit /b 1
                 '''
             }
         }
 
-
+        // 5. Docker Hub Login + Push
         stage('Docker Push') {
             steps {
                 withCredentials([usernamePassword(
@@ -50,128 +55,77 @@ pipeline {
                         passwordVariable: 'DOCKER_PASSWORD'
                 )]) {
                     powershell '''
-                $ErrorActionPreference = "Stop"
+                        $ErrorActionPreference = "Continue"
 
-                Write-Host "Docker Username: $env:DOCKER_USERNAME"
+                        $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
+                        $passwordFile = "$env:TEMP\\docker-password-$env:BUILD_NUMBER.txt"
 
-                # Use a separate Docker configuration
-                $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
+                        New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
 
-                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+                        try {
+                            # Save Docker Hub PAT as ASCII without BOM
+                            [System.IO.File]::WriteAllText(
+                                $passwordFile,
+                                $env:DOCKER_PASSWORD.Trim(),
+                                [System.Text.Encoding]::ASCII
+                            )
 
-                try {
-                    # Docker Hub Login using PowerShell native pipeline
-                    $env:DOCKER_PASSWORD.Trim() | & $env:DOCKER_EXE login -u $env:DOCKER_USERNAME --password-stdin
+                            Write-Host "Docker Username: $env:DOCKER_USERNAME"
+                            Write-Host "Starting Docker Hub Login..."
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Hub Login Failed"
-                    }
+                            # Login using CMD input redirection
+                            $command = '"' + $env:DOCKER_EXE + '" login -u "' + $env:DOCKER_USERNAME + '" --password-stdin < "' + $passwordFile + '"'
 
-                    Write-Host "Docker Hub Login Successful"
+                            & $env:ComSpec /c $command
+                            $loginExitCode = $LASTEXITCODE
 
-                    # Tag image
-                    $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-                    $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+                            if ($loginExitCode -ne 0) {
+                                throw "Docker Hub Login Failed. Exit Code: $loginExitCode"
+                            }
 
-                    & $env:DOCKER_EXE tag $localImage $remoteImage
+                            Write-Host "Docker Hub Login Successful"
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Image Tag Failed"
-                    }
+                            # Tag Docker image
+                            $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+                            $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
 
-                    # Push image
-                    & $env:DOCKER_EXE push $remoteImage
+                            & $env:DOCKER_EXE tag $localImage $remoteImage
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Docker Image Tag Failed"
+                            }
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Image Push Failed"
-                    }
+                            Write-Host "Docker Image Tagged Successfully"
 
-                    Write-Host "Docker Image Push Successful"
-                }
-                finally {
-                    & $env:DOCKER_EXE logout 2>$null
+                            # Push Docker image
+                            & $env:DOCKER_EXE push $remoteImage
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Docker Image Push Failed"
+                            }
 
-                    Remove-Item -Recurse -Force $env:DOCKER_CONFIG -ErrorAction SilentlyContinue
-                }
-            '''
-                }
-            }
-        }
+                            Write-Host "Docker Image Push Successful"
+                        }
+                        finally {
+                            # Remove temporary password file
+                            Remove-Item $passwordFile -Force -ErrorAction SilentlyContinue
 
-        stage('Docker Push') {
-            steps {
-                withCredentials([usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKER_USERNAME',
-                        passwordVariable: 'DOCKER_PASSWORD'
-                )]) {
-                    powershell '''
-                $ErrorActionPreference = "Stop"
+                            # Logout from Docker Hub
+                            & $env:DOCKER_EXE logout 2>$null
 
-                $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
-                $passwordFile = "$env:TEMP\\docker-password-$env:BUILD_NUMBER.txt"
-
-                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
-
-                try {
-                    # Write PAT as ASCII without BOM
-                    [System.IO.File]::WriteAllText(
-                        $passwordFile,
-                        $env:DOCKER_PASSWORD.Trim(),
-                        [System.Text.Encoding]::ASCII
-                    )
-
-                    # Docker Hub Login using file redirection
-                    $command = '""{0}" login -u "{1}" --password-stdin < "{2}""' -f `
-                        $env:DOCKER_EXE, $env:DOCKER_USERNAME, $passwordFile
-
-                    & cmd.exe /c $command
-
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Hub Login Failed"
-                    }
-
-                    Write-Host "Docker Hub Login Successful"
-
-                    # Tag image
-                    $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-                    $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-
-                    & $env:DOCKER_EXE tag $localImage $remoteImage
-
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Tag Failed"
-                    }
-
-                    # Push image
-                    & $env:DOCKER_EXE push $remoteImage
-
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker Push Failed"
-                    }
-
-                    Write-Host "Docker Image Push Successful"
-                }
-                finally {
-                    Remove-Item $passwordFile -Force -ErrorAction SilentlyContinue
-
-                    & $env:DOCKER_EXE logout 2>$null
-
-                    Remove-Item $env:DOCKER_CONFIG -Recurse -Force -ErrorAction SilentlyContinue
-                }
-            '''
+                            # Remove temporary Docker config
+                            Remove-Item $env:DOCKER_CONFIG -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                    '''
                 }
             }
         }
 
-
+        // 6. Docker Deploy
         stage('Docker Deploy') {
             steps {
                 bat '''
                     @echo off
 
                     "%DOCKER_EXE%" stop %CONTAINER_NAME% >NUL 2>&1
-
                     "%DOCKER_EXE%" rm %CONTAINER_NAME% >NUL 2>&1
 
                     "%DOCKER_EXE%" run -d --name %CONTAINER_NAME% -p 8082:8080 %IMAGE_NAME%:%BUILD_NUMBER%
@@ -183,14 +137,17 @@ pipeline {
     }
 
     post {
+        success {
+            echo 'CI/CD Pipeline Completed Successfully!'
+            echo 'Application URL: http://localhost:8082'
+        }
+
+        failure {
+            echo 'CI/CD Pipeline Failed. Check Console Output.'
+        }
+
         always {
-            bat '''
-                @echo off
-
-                "%DOCKER_EXE%" image prune -f >NUL 2>&1
-
-                exit /b 0
-            '''
+            echo 'Pipeline Execution Finished.'
         }
     }
 }
