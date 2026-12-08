@@ -22,6 +22,14 @@ pipeline {
             }
         }
 
+stage('Docker Build') {
+    steps {
+        bat '''
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" build -t hello-cicd:%BUILD_NUMBER% .
+        '''
+    }
+}
+
 
 
 stage('Deploy') {
