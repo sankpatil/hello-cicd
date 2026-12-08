@@ -16,7 +16,7 @@ pipeline {
 
     stages {
 
-        // 1. Checkout
+        // 1. Checkout Source Code
         stage('Checkout') {
             steps {
                 checkout scm
@@ -40,15 +40,15 @@ pipeline {
             }
         }
 
-        // 4. Docker Build & Push
+        // 4. Docker Build and Push
         stage('Docker Build & Push') {
             steps {
                 script {
+                    def imageTag = "${env.DOCKER_USERNAME}/${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
+
                     withEnv([
                             'PATH+DOCKER=C:/Users/Sanket/AppData/Local/Programs/DockerDesktop/resources/bin'
                     ]) {
-
-                        def imageTag = "${env.DOCKER_USERNAME}/${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
 
                         docker.withRegistry(
                                 'https://index.docker.io/v1/',
