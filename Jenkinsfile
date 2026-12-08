@@ -63,8 +63,8 @@ pipeline {
 
                             $process.Start() | Out-Null
 
-                            $bytes = [System.Text.Encoding]::UTF8.GetBytes($env:DOCKER_PASSWORD + "`n")
-                            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+$password = $env:DOCKER_PASSWORD.Trim()
+$bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")                            $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
                             $process.StandardInput.Close()
 
                             $stdout = $process.StandardOutput.ReadToEnd()
