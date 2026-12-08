@@ -1,8 +1,12 @@
 pipeline {
     agent any
 
-    stages {
+    environment {
+        IMAGE_NAME = 'hello-cicd'
+        CONTAINER_NAME = 'hello-cicd-container'
+    }
 
+    stages {
         stage('Checkout') {
             steps {
                 checkout scm
@@ -23,37 +27,33 @@ pipeline {
 
         stage('Docker Build') {
             steps {
-                bat '''
+                bat """
                     @echo off
-                    set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
-                    %DOCKER_EXE% build -t hello-cicd:%BUILD_NUMBER% .
+                    docker build -t %IMAGE_NAME%:%BUILD_NUMBER% .
                     if errorlevel 1 exit /b 1
-                '''
+                """
             }
         }
 
         stage('Docker Push') {
             steps {
                 withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKER_USERNAME',
-                    passwordVariable: 'DOCKER_PASSWORD'
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
                 )]) {
                     bat '''
                         @echo off
-                        set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
-
-                        echo Testing login for %DOCKER_USERNAME%...
-                        <nul set /p =%DOCKER_PASSWORD%| %DOCKER_EXE% login -u %DOCKER_USERNAME% --password-stdin
+                        echo %DOCKER_PASSWORD% | docker login -u %DOCKER_USERNAME% --password-stdin
                         if errorlevel 1 exit /b 1
 
-                        %DOCKER_EXE% tag hello-cicd:%BUILD_NUMBER% %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
+                        docker tag %IMAGE_NAME%:%BUILD_NUMBER% %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
                         if errorlevel 1 exit /b 1
 
-                        %DOCKER_EXE% push %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
+                        docker push %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
                         if errorlevel 1 exit /b 1
 
-                        %DOCKER_EXE% logout
+                        docker logout
                     '''
                 }
             }
@@ -62,22 +62,31 @@ pipeline {
         stage('Docker Deploy') {
             steps {
                 withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKER_USERNAME',
-                    passwordVariable: 'DOCKER_PASSWORD'
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
                 )]) {
                     bat '''
                         @echo off
-                        set DOCKER_EXE="C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe"
-
-                        %DOCKER_EXE% stop hello-cicd-container 2>NUL
-                        %DOCKER_EXE% rm hello-cicd-container 2>NUL
-                        %DOCKER_EXE% run -d --name hello-cicd-container -p 8082:8080 %DOCKER_USERNAME%/hello-cicd:%BUILD_NUMBER%
+                        echo %DOCKER_PASSWORD% | docker login -u %DOCKER_USERNAME% --password-stdin
                         if errorlevel 1 exit /b 1
+
+                        docker stop %CONTAINER_NAME% >NUL 2>&1
+                        docker rm %CONTAINER_NAME% >NUL 2>&1
+
+                        docker run -d --name %CONTAINER_NAME% -p 8082:8080 %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
+                        if errorlevel 1 exit /b 1
+
+                        docker logout
                     '''
                 }
             }
         }
+    }
 
+    post {
+        always {
+            bat 'docker image prune -f >NUL 2>&1'
+        }
     }
 }
