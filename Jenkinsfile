@@ -23,15 +23,20 @@ pipeline {
         }
 
 
+
 stage('Deploy') {
     steps {
         bat '''
             if not exist "C:\\CI-CD\\deployment" mkdir "C:\\CI-CD\\deployment"
 
             copy /Y "target\\hello-cicd-0.0.1-SNAPSHOT.jar" "C:\\CI-CD\\deployment\\hello-cicd-0.0.1-SNAPSHOT.jar"
-
-            powershell -NoProfile -ExecutionPolicy Bypass -File "deploy.ps1"
         '''
+
+        withEnv(['JENKINS_NODE_COOKIE=dontKillMe']) {
+            bat '''
+                powershell -NoProfile -ExecutionPolicy Bypass -File "deploy.ps1"
+            '''
+        }
     }
 }
 

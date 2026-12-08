@@ -3,6 +3,11 @@ $deployPath = "C:\CI-CD\deployment"
 $jarPath = "$deployPath\hello-cicd-0.0.1-SNAPSHOT.jar"
 $pidFile = "$deployPath\app.pid"
 
+# Ensure deployment directory exists
+if (!(Test-Path $deployPath)) {
+    New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
+}
+
 # Stop old application safely
 if (Test-Path $pidFile) {
 
@@ -21,7 +26,10 @@ if (Test-Path $pidFile) {
     }
 }
 
-# Start new application
+# Prevent Jenkins from killing the application process
+$env:JENKINS_NODE_COOKIE = "dontKillMe"
+
+# Start new Spring Boot application
 $app = Start-Process -FilePath "java" `
     -ArgumentList "-jar", "`"$jarPath`"" `
     -WorkingDirectory $deployPath `
@@ -29,6 +37,7 @@ $app = Start-Process -FilePath "java" `
     -RedirectStandardError "$deployPath\app-error.log" `
     -PassThru
 
+# Save application PID
 $app.Id | Set-Content $pidFile
 
 Write-Host "Application started. PID: $($app.Id)"
