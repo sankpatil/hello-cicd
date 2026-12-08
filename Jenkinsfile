@@ -60,24 +60,21 @@ pipeline {
 //                }
 //            }
 //        }
-
 stage('Docker Diagnostics') {
     steps {
         bat '''
             @echo off
 
-            echo Checking Windows User...
-            whoami
+            echo Checking Docker Hub HTTPS Connection...
 
-            echo Checking Docker Version...
-            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" version
+            curl.exe -I https://registry-1.docker.io/v2/
 
-            echo Checking Docker Context...
-            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" context show
+            echo Checking Docker Auth HTTPS Connection...
+
+            curl.exe -I "https://auth.docker.io/token?service=registry.docker.io"
         '''
     }
 }
-
         stage('Docker Deploy') {
             steps {
                 bat '''
