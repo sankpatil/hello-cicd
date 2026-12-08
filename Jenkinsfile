@@ -12,9 +12,6 @@ pipeline {
         CONTAINER_NAME = 'hello-cicd-container'
 
         DOCKER_EXE = 'C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
-
-        // Add Docker CLI directory to Jenkins PATH
-        PATH+DOCKER = 'C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
     }
 
     stages {
@@ -36,8 +33,10 @@ pipeline {
         // 3. Archive JAR
         stage('Archive') {
             steps {
-                archiveArtifacts artifacts: 'target/*.jar',
+                archiveArtifacts(
+                        artifacts: 'target/*.jar',
                         fingerprint: true
+                )
             }
         }
 
@@ -45,23 +44,27 @@ pipeline {
         stage('Docker Build & Push') {
             steps {
                 script {
+                    withEnv([
+                            'PATH+DOCKER=C:/Users/Sanket/AppData/Local/Programs/DockerDesktop/resources/bin'
+                    ]) {
 
-                    def imageTag = "${DOCKER_USERNAME}/${IMAGE_NAME}:${BUILD_NUMBER}"
+                        def imageTag = "${env.DOCKER_USERNAME}/${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
 
-                    docker.withRegistry(
-                            'https://index.docker.io/v1/',
-                            'dockerhub-credentials'
-                    ) {
+                        docker.withRegistry(
+                                'https://index.docker.io/v1/',
+                                'dockerhub-credentials'
+                        ) {
 
-                        // Build Docker Image
-                        def appImage = docker.build(imageTag)
+                            // Build Docker Image
+                            def appImage = docker.build(imageTag)
 
-                        echo "Docker Image Build Successful"
+                            echo "Docker Image Build Successful: ${imageTag}"
 
-                        // Push Docker Image to Docker Hub
-                        appImage.push()
+                            // Push Docker Image
+                            appImage.push()
 
-                        echo "Docker Image Push Successful"
+                            echo "Docker Image Push Successful: ${imageTag}"
+                        }
                     }
                 }
             }
