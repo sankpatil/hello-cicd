@@ -52,7 +52,13 @@ pipeline {
                     powershell '''
                         $ErrorActionPreference = "Stop"
 
-                        # Diagnostic: Do not print the actual password
+                        # Environment diagnostics
+                        Write-Host "Docker Username: $env:DOCKER_USERNAME"
+                        Write-Host "USERPROFILE: $env:USERPROFILE"
+                        Write-Host "TEMP: $env:TEMP"
+                        Write-Host "DOCKER_EXE: $env:DOCKER_EXE"
+
+                        # Token fingerprint (never print actual password)
                         $password = $env:DOCKER_PASSWORD
 
                         $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -63,7 +69,6 @@ pipeline {
                             )
                         ).Replace("-", "")
 
-                        Write-Host "Docker Username: $env:DOCKER_USERNAME"
                         Write-Host "Password Length: $($password.Length)"
                         Write-Host "Token Fingerprint: $($hash.Substring(0, 12))"
 
@@ -71,6 +76,8 @@ pipeline {
                         $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
 
                         New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+
+                        Write-Host "Docker Config: $env:DOCKER_CONFIG"
 
                         try {
 
@@ -112,6 +119,8 @@ pipeline {
                                 throw "Docker Hub login failed: $stderr"
                             }
 
+                            Write-Host "Docker Hub Login Successful"
+
                             # Docker Image Tag
                             $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
 
@@ -129,6 +138,8 @@ pipeline {
                             if ($LASTEXITCODE -ne 0) {
                                 throw "Docker image push failed"
                             }
+
+                            Write-Host "Docker Image Push Successful"
 
                         }
                         finally {
