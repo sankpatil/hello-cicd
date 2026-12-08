@@ -8,9 +8,13 @@ pipeline {
 
     environment {
         IMAGE_NAME = 'hello-cicd'
+        DOCKER_USERNAME = 'sanketpatil2026'
         CONTAINER_NAME = 'hello-cicd-container'
 
         DOCKER_EXE = 'C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
+
+        // Add Docker CLI directory to Jenkins PATH
+        PATH+DOCKER = 'C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin'
     }
 
     stages {
@@ -32,105 +36,57 @@ pipeline {
         // 3. Archive JAR
         stage('Archive') {
             steps {
-                archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
+                archiveArtifacts artifacts: 'target/*.jar',
+                        fingerprint: true
             }
         }
 
-        // 4. Docker Build
-        stage('Docker Build') {
+        // 4. Docker Build & Push
+        stage('Docker Build & Push') {
             steps {
-                bat '''
-                    "%DOCKER_EXE%" build -t %IMAGE_NAME%:%BUILD_NUMBER% .
-                    if errorlevel 1 exit /b 1
-                '''
-            }
-        }
+                script {
 
-        // 5. Docker Hub Login + Push
-        stage('Docker Push') {
-            steps {
-                withCredentials([usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKER_USERNAME',
-                        passwordVariable: 'DOCKER_PASSWORD'
-                )]) {
-                    powershell '''
-                        $ErrorActionPreference = "Continue"
+                    def imageTag = "${DOCKER_USERNAME}/${IMAGE_NAME}:${BUILD_NUMBER}"
 
-                        $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
-                        $passwordFile = "$env:TEMP\\docker-password-$env:BUILD_NUMBER.txt"
+                    docker.withRegistry(
+                            'https://index.docker.io/v1/',
+                            'dockerhub-credentials'
+                    ) {
 
-                        New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+                        // Build Docker Image
+                        def appImage = docker.build(imageTag)
 
-                        try {
-                            # Save Docker Hub PAT as ASCII without BOM
-                            [System.IO.File]::WriteAllText(
-                                $passwordFile,
-                                $env:DOCKER_PASSWORD.Trim(),
-                                [System.Text.Encoding]::ASCII
-                            )
+                        echo "Docker Image Build Successful"
 
-                            Write-Host "Docker Username: $env:DOCKER_USERNAME"
-                            Write-Host "Starting Docker Hub Login..."
+                        // Push Docker Image to Docker Hub
+                        appImage.push()
 
-                            # Login using CMD input redirection
-                            $command = '"' + $env:DOCKER_EXE + '" login -u "' + $env:DOCKER_USERNAME + '" --password-stdin < "' + $passwordFile + '"'
-
-                            & $env:ComSpec /c $command
-                            $loginExitCode = $LASTEXITCODE
-
-                            if ($loginExitCode -ne 0) {
-                                throw "Docker Hub Login Failed. Exit Code: $loginExitCode"
-                            }
-
-                            Write-Host "Docker Hub Login Successful"
-
-                            # Tag Docker image
-                            $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-                            $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-
-                            & $env:DOCKER_EXE tag $localImage $remoteImage
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Docker Image Tag Failed"
-                            }
-
-                            Write-Host "Docker Image Tagged Successfully"
-
-                            # Push Docker image
-                            & $env:DOCKER_EXE push $remoteImage
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Docker Image Push Failed"
-                            }
-
-                            Write-Host "Docker Image Push Successful"
-                        }
-                        finally {
-                            # Remove temporary password file
-                            Remove-Item $passwordFile -Force -ErrorAction SilentlyContinue
-
-                            # Logout from Docker Hub
-                            & $env:DOCKER_EXE logout 2>$null
-
-                            # Remove temporary Docker config
-                            Remove-Item $env:DOCKER_CONFIG -Recurse -Force -ErrorAction SilentlyContinue
-                        }
-                    '''
+                        echo "Docker Image Push Successful"
+                    }
                 }
             }
         }
 
-        // 6. Docker Deploy
+        // 5. Docker Deploy
         stage('Docker Deploy') {
             steps {
                 bat '''
                     @echo off
 
-                    "%DOCKER_EXE%" stop %CONTAINER_NAME% >NUL 2>&1
-                    "%DOCKER_EXE%" rm %CONTAINER_NAME% >NUL 2>&1
+                    echo Stopping Previous Container...
 
-                    "%DOCKER_EXE%" run -d --name %CONTAINER_NAME% -p 8082:8080 %IMAGE_NAME%:%BUILD_NUMBER%
+                    "%DOCKER_EXE%" rm -f %CONTAINER_NAME% >NUL 2>&1
+
+                    echo Starting New Container...
+
+                    "%DOCKER_EXE%" run -d ^
+                        --name %CONTAINER_NAME% ^
+                        -p 8082:8080 ^
+                        %DOCKER_USERNAME%/%IMAGE_NAME%:%BUILD_NUMBER%
 
                     if errorlevel 1 exit /b 1
+
+                    echo Docker Deployment Successful
                 '''
             }
         }
