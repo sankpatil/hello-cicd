@@ -41,6 +41,7 @@ pipeline {
             }
         }
 
+
         stage('Docker Push') {
             steps {
                 withCredentials([usernamePassword(
@@ -48,110 +49,55 @@ pipeline {
                         usernameVariable: 'DOCKER_USERNAME',
                         passwordVariable: 'DOCKER_PASSWORD'
                 )]) {
-
                     powershell '''
-                        $ErrorActionPreference = "Stop"
+                $ErrorActionPreference = "Stop"
 
-                        # Environment diagnostics
-                        Write-Host "Docker Username: $env:DOCKER_USERNAME"
-                        Write-Host "USERPROFILE: $env:USERPROFILE"
-                        Write-Host "TEMP: $env:TEMP"
-                        Write-Host "DOCKER_EXE: $env:DOCKER_EXE"
+                Write-Host "Docker Username: $env:DOCKER_USERNAME"
 
-                        # Token fingerprint (never print actual password)
-                        $password = $env:DOCKER_PASSWORD
+                # Use a separate Docker configuration
+                $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
 
-                        $sha = [System.Security.Cryptography.SHA256]::Create()
+                New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
 
-                        $hash = [BitConverter]::ToString(
-                            $sha.ComputeHash(
-                                [System.Text.Encoding]::UTF8.GetBytes($password)
-                            )
-                        ).Replace("-", "")
+                try {
+                    # Docker Hub Login using PowerShell native pipeline
+                    $env:DOCKER_PASSWORD.Trim() | & $env:DOCKER_EXE login -u $env:DOCKER_USERNAME --password-stdin
 
-                        Write-Host "Password Length: $($password.Length)"
-                        Write-Host "Token Fingerprint: $($hash.Substring(0, 12))"
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Hub Login Failed"
+                    }
 
-                        # Temporary Docker configuration
-                        $env:DOCKER_CONFIG = "$env:TEMP\\jenkins-docker-$env:BUILD_NUMBER"
+                    Write-Host "Docker Hub Login Successful"
 
-                        New-Item -ItemType Directory -Force -Path $env:DOCKER_CONFIG | Out-Null
+                    # Tag image
+                    $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
+                    $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
 
-                        Write-Host "Docker Config: $env:DOCKER_CONFIG"
+                    & $env:DOCKER_EXE tag $localImage $remoteImage
 
-                        try {
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Image Tag Failed"
+                    }
 
-                            # Docker Hub Login
-                            $process = New-Object System.Diagnostics.Process
+                    # Push image
+                    & $env:DOCKER_EXE push $remoteImage
 
-                            $process.StartInfo.FileName = $env:DOCKER_EXE
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker Image Push Failed"
+                    }
 
-                            $process.StartInfo.Arguments = "login -u $env:DOCKER_USERNAME --password-stdin"
+                    Write-Host "Docker Image Push Successful"
+                }
+                finally {
+                    & $env:DOCKER_EXE logout 2>$null
 
-                            $process.StartInfo.UseShellExecute = $false
-                            $process.StartInfo.RedirectStandardInput = $true
-                            $process.StartInfo.RedirectStandardOutput = $true
-                            $process.StartInfo.RedirectStandardError = $true
-                            $process.StartInfo.CreateNoWindow = $true
-
-                            $process.Start() | Out-Null
-
-                            $password = $env:DOCKER_PASSWORD.Trim()
-
-                            $bytes = [System.Text.Encoding]::UTF8.GetBytes($password + "`n")
-
-                            $process.StandardInput.BaseStream.Write(
-                                $bytes,
-                                0,
-                                $bytes.Length
-                            )
-
-                            $process.StandardInput.Close()
-
-                            $stdout = $process.StandardOutput.ReadToEnd()
-                            $stderr = $process.StandardError.ReadToEnd()
-
-                            $process.WaitForExit()
-
-                            Write-Output $stdout
-
-                            if ($process.ExitCode -ne 0) {
-                                throw "Docker Hub login failed: $stderr"
-                            }
-
-                            Write-Host "Docker Hub Login Successful"
-
-                            # Docker Image Tag
-                            $localImage = "$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-
-                            $remoteImage = "$($env:DOCKER_USERNAME)/$($env:IMAGE_NAME):$($env:BUILD_NUMBER)"
-
-                            & $env:DOCKER_EXE tag $localImage $remoteImage
-
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Docker image tagging failed"
-                            }
-
-                            # Docker Hub Push
-                            & $env:DOCKER_EXE push $remoteImage
-
-                            if ($LASTEXITCODE -ne 0) {
-                                throw "Docker image push failed"
-                            }
-
-                            Write-Host "Docker Image Push Successful"
-
-                        }
-                        finally {
-
-                            & $env:DOCKER_EXE logout 2>$null
-
-                            Remove-Item -Recurse -Force $env:DOCKER_CONFIG -ErrorAction SilentlyContinue
-                        }
-                    '''
+                    Remove-Item -Recurse -Force $env:DOCKER_CONFIG -ErrorAction SilentlyContinue
+                }
+            '''
                 }
             }
         }
+
 
         stage('Docker Deploy') {
             steps {
