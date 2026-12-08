@@ -24,14 +24,13 @@ pipeline {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
         }
-
         stage('Docker Build') {
             steps {
-                bat """
-                    @echo off
-                    docker build -t %IMAGE_NAME%:%BUILD_NUMBER% .
-                    if errorlevel 1 exit /b 1
-                """
+                bat '''
+            @echo off
+            "C:\\Users\\Sanket\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe" build -t hello-cicd:%BUILD_NUMBER% .
+            if errorlevel 1 exit /b 1
+        '''
             }
         }
 
